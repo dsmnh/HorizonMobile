@@ -11,6 +11,7 @@ import { colors, radius, spacing, themedStyles, useTheme } from './theme';
 import { Card, Chip, FieldLabel, GhostButton, PrimaryButton, StyledInput } from './components';
 import { loadLastConn } from './lastConn';
 import { pinKey } from '../net/tls-pin';
+import { BUILTIN_DEFAULT_PORT, loginPrefill, parseDefaultLines, splitList, type DefaultLine } from '../builddefaults';
 
 export interface LoginScreenProps {
   onAuthenticate: (
@@ -48,15 +49,18 @@ export function LoginScreen({ onAuthenticate, onResetPassword, busy, error }: Lo
   // 后端 App 平面启用 TLS 时明文连接会被断开；默认开启，本地明文联调可关闭（契约 §9.1）
   const [tls, setTls] = useState(true);
   const [pinMsg, setPinMsg] = useState('');
+  const [builtinNote, setBuiltinNote] = useState('');
 
-  // 上次成功连接的地址与账号名预填（AsyncStorage；失败保持空表单）
+  // 表单预填：上次成功连接优先，其次构建期预置线路，两者皆无则保持空表单
   useEffect(() => {
     void loadLastConn().then((last) => {
-      if (last) {
-        setHost(last.host);
-        setPort(String(last.port));
-        setName(last.name);
-        setTls(last.tls !== false);
+      const prefill = loginPrefill(last, builtinLines());
+      if (prefill) {
+        setHost(prefill.host);
+        setPort(prefill.port);
+        setName(prefill.name);
+        setTls(prefill.tls);
+        if (prefill.line) setBuiltinNote(builtinNoteOf(prefill.line));
       }
       setLoaded(true);
     });
@@ -126,6 +130,7 @@ export function LoginScreen({ onAuthenticate, onResetPassword, busy, error }: Lo
           <StyledInput value={host} onChangeText={setHost} placeholder="192.168.x.x" editable={!busy} style={{ flex: 1 }} />
           <StyledInput value={port} onChangeText={setPort} keyboardType="number-pad" editable={!busy} style={{ width: 92 }} />
         </View>
+        {builtinNote !== '' && <Text style={styles.note}>{builtinNote}</Text>}
 
         <FieldLabel text="账号" />
         <StyledInput value={name} onChangeText={setName} editable={!busy} placeholder="账号名" />
@@ -183,6 +188,22 @@ export function LoginScreen({ onAuthenticate, onResetPassword, busy, error }: Lo
       )}
     </View>
   );
+}
+
+/** 构建期注入的预置线路：EXPO_PUBLIC_ 前缀变量在打包时按字面内联，故按成员表达式逐个读取。 */
+function builtinLines(): DefaultLine[] {
+  return parseDefaultLines(
+    splitList(process.env.EXPO_PUBLIC_DEFAULT_SERVER_HOSTS),
+    splitList(process.env.EXPO_PUBLIC_DEFAULT_SERVER_NAMES),
+    splitList(process.env.EXPO_PUBLIC_DEFAULT_SERVER_PORTS),
+    splitList(process.env.EXPO_PUBLIC_DEFAULT_SERVER_TAGS),
+    BUILTIN_DEFAULT_PORT,
+  );
+}
+
+/** 预置线路来源提示：说明预填值出处，线路自带说明时一并展示。 */
+function builtinNoteOf(line: DefaultLine): string {
+  return '已按构建期预置线路预填：' + line.name + (line.tag ? ' · ' + line.tag : '');
 }
 
 const styles = themedStyles(() => ({
