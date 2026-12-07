@@ -19,22 +19,9 @@ import { LoginRoute, BindRoute, TeamRoute, SessionRoute, MonitorRoute, ServerToo
 import { ChatStyleRoute } from './src/ui/ChatStyleRoute';
 import { MainTabs } from './src/ui/MainTabs';
 import { setThemeMode, useTheme, type ThemeMode } from './src/ui/theme';
+import { fatalText, loginFailText } from './src/authmsg';
 
 const THEME_KEY = 'horizon.theme.mode';
-
-/** 终止性错误（不重连）的用户可操作文案；非已知码返回 null，由调用方保留原始文案。 */
-function fatalText(code: string): string | null {
-  if (code === 'CERT_FINGERPRINT_MISMATCH') {
-    return '证书指纹与已信任记录不一致：如服务端确实更换过证书，请在下方「重置已信任证书」后重新登录';
-  }
-  if (code === 'PIN_STORE_FAILED') {
-    return '无法保存证书指纹（本地存储不可用），已拒绝连接以免每次重新信任';
-  }
-  if (code === 'TLS_FLAGS_MISMATCH') {
-    return 'TLS 帧标记与连接不一致（疑似降级剥离），已按契约 §9.1 断开';
-  }
-  return null;
-}
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
@@ -90,15 +77,16 @@ export default function App(): JSX.Element {
         const res = await preauthOp(new RnTransport() as Transport, host, port,
           mode === 'login' ? 'account.login' : 'account.register', { name, pass }, 15_000, tlsOpts);
         if (!res.ok || !res.b?.token) {
-          setError(res.m ?? '鉴权失败');
+          // 失败原因按错误码分面翻译：凭据问题不能显示成连接问题
+          setError(loginFailText(res.m ?? '鉴权失败'));
           return;
         }
         void saveLastConn({ host, port, name, tls });
         const c = session = new HorizonConn(new RnTransport() as Transport, {
           host, port, token: res.b.token, tls,
           onFatal: (code) => {
-            // 终止性错误（指纹变化、帧标记降级）不自动重连，必须给出可操作提示
-            setError(fatalText(code) ?? `连接终止：${code}`);
+            // 终止性错误（指纹变化、帧标记降级、凭据失效）不自动重连，必须给出可操作提示
+            setError(fatalText(code));
             setConn(null);
             setConnected(false);
           },
@@ -114,7 +102,7 @@ export default function App(): JSX.Element {
         session?.close();
         // 预鉴权阶段的终止性错误（如服务端换证导致指纹不匹配）同样换成可操作文案
         const msg = String((e && e.message) ?? e ?? '');
-        setError(fatalText(msg) ?? (msg || '未知异常'));
+        setError(loginFailText(msg || '未知异常'));
       } finally {
         setBusy(false);
       }
@@ -128,9 +116,9 @@ export default function App(): JSX.Element {
       try {
         const res = await preauthOp(new RnTransport() as Transport, host, port,
           'account.resetPassword', { recoverCode, newPassword }, 15_000, tls ? { enabled: true } : undefined);
-        return res.ok ? '' : (res.m ?? '重设密码失败');
+        return res.ok ? '' : loginFailText(res.m ?? '重设密码失败');
       } catch (e: any) {
-        return String(e.message ?? e);
+        return loginFailText(String(e.message ?? e));
       }
     },
     [],

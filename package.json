@@ -7,7 +7,7 @@
     "postinstall": "node patch-rn-screens.cjs",
     "typecheck": "tsc --noEmit",
     "build": "tsc",
-    "test": "tsc -p tsconfig.test.json && node dist-test/test/protocol-unit.js && node dist-test/test/e2e.js",
+    "test": "tsc -p tsconfig.test.json && node dist-test/test/protocol-unit.js && node dist-test/test/builddefaults.test.js && node dist-test/test/authmsg.test.js && node dist-test/test/e2e.js",
     "android": "expo run:android",
     "ios": "expo run:ios"
   },
